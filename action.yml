@@ -1,0 +1,249 @@
+name: "LicenseGate CRA — Copyleft PR Gate & EU CRA CycloneDX 1.6 SBOM"
+author: "LicenseGate CRA"
+description: "Zero-source-upload AGPL/SSPL/GPL copyleft PR gate, EU CRA (Regulation (EU) 2024/2847 Art. 13) CycloneDX 1.6 SBOM & SARIF 2.1.0 generator. Zero pip deps (<2s)."
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  lockfile:
+    description: "Path to lockfile to scan (package-lock.json, requirements.txt, pyproject.toml, Cargo.lock, go.mod)."
+    required: false
+    default: "package-lock.json"
+  base-lockfile:
+    description: "Optional baseline lockfile for PR diff gating. Auto-resolved from PR base branch when omitted."
+    required: false
+    default: ""
+  sbom-in:
+    description: "Optional existing CycloneDX JSON SBOM path to audit instead of a lockfile."
+    required: false
+    default: ""
+  ecosystem:
+    description: "Ecosystem override (auto, npm, pypi, pyproject, cargo, golang, cyclonedx)."
+    required: false
+    default: "auto"
+  policy-file:
+    description: "Optional path to org allowlist & enforcement policy JSON/YAML (e.g. policy.example.json)."
+    required: false
+    default: ""
+  license-map-file:
+    description: "Optional JSON file overriding SPDX license metadata for PyPI/Cargo/Go packages."
+    required: false
+    default: ""
+  license-key:
+    description: "Creem.io flat-rate Team ($49/mo) or Org ($149/mo) license key via secrets.LICENSEGATE_KEY. Free for public repos & 1 private repo."
+    required: false
+    default: ""
+  license-file:
+    description: "Optional path to #13 offline LG-AIRGAP-v1 perpetual license.lic file (0 outbound network calls)."
+    required: false
+    default: ""
+  require-license:
+    description: "Fail closed (exit 2) when license is missing or invalid."
+    required: false
+    default: "false"
+  airgap:
+    description: "Set 'true' to enforce AIRGAP_MODE=1 (strictly 0 outbound network calls)."
+    required: false
+    default: "false"
+  entitlement-endpoint:
+    description: "Zero-code HTTPS entitlement verification endpoint (sends strictly {license_key, repo_org_sha256, action_version})."
+    required: false
+    default: "https://api.licensegate.dev/v1/entitlements/verify"
+  github-org:
+    description: "GitHub org slug (SHA-256 hashed locally before cloud entitlement ping; never sent in plaintext)."
+    required: false
+    default: "${{ github.repository_owner }}"
+  out-dir:
+    description: "Directory where CycloneDX 1.6 SBOM, SARIF 2.1.0, Markdown, HTML & JSON outputs are written."
+    required: false
+    default: "licensegate-artifacts"
+  fail-on-violation:
+    description: "Fail the workflow step (exit 1) when blocking license violations are detected."
+    required: false
+    default: "true"
+  fail-on-baseline:
+    description: "Also fail on pre-existing baseline debt in addition to newly introduced PR violations."
+    required: false
+    default: "false"
+  fail-on-cra-incomplete:
+    description: "Also fail when EU CRA Art. 13 SBOM metadata (supplier/purl/version/license) is incomplete."
+    required: false
+    default: "false"
+  post-pr-comment:
+    description: "Post Markdown compliance report as a PR comment (requires pull-requests: write)."
+    required: false
+    default: "true"
+  github-token:
+    description: "GitHub token used strictly for posting PR summary comments."
+    required: false
+    default: "${{ github.token }}"
+
+outputs:
+  passed:
+    description: "Boolean string ('true' or 'false') indicating whether the compliance gate passed."
+    value: ${{ steps.run-gate.outputs.passed }}
+  violations_count:
+    description: "Total count of blocking license violations detected."
+    value: ${{ steps.run-gate.outputs.violations_count }}
+  sbom_path:
+    description: "Path to the generated EU CRA CycloneDX 1.6 JSON SBOM."
+    value: ${{ steps.run-gate.outputs.sbom_path }}
+  sarif_path:
+    description: "Path to the generated SARIF 2.1.0 report for GitHub Code Scanning."
+    value: ${{ steps.run-gate.outputs.sarif_path }}
+  report_md_path:
+    description: "Path to the generated Markdown PR summary report."
+    value: ${{ steps.run-gate.outputs.report_md_path }}
+  html_report_path:
+    description: "Path to the generated self-contained zero-CDN HTML audit report."
+    value: ${{ steps.run-gate.outputs.html_report_path }}
+  verdict:
+    description: "Gate verdict string (PASSED (EXIT 0) or BLOCKED (EXIT 1))."
+    value: ${{ steps.run-gate.outputs.verdict }}
+  readiness_score:
+    description: "EU CRA & M&A Audit Readiness Score (0-100)."
+    value: ${{ steps.run-gate.outputs.readiness_score }}
+  sbom_sha256:
+    description: "Canonical SHA-256 attestation digest of the generated CycloneDX 1.6 SBOM."
+    value: ${{ steps.run-gate.outputs.sbom_sha256 }}
+  bsi_sha512_status:
+    description: "BSI TR-03183-2 v2.1 SHA-512 hash classification."
+    value: ${{ steps.run-gate.outputs.bsi_sha512_status }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Verify Zero-Dependency Python 3.12 Runtime"
+      shell: bash
+      run: |
+        echo "LicenseGate CRA v2.0.0: Zero-Source-Upload Mode (0 third-party pip packages, <2s startup)"
+        python3 --version
+
+    - name: "Resolve Baseline Lockfile for PR Diff Mode"
+      id: resolve-base
+      shell: bash
+      env:
+        INPUT_LOCKFILE: ${{ inputs.lockfile }}
+        INPUT_BASE: ${{ inputs.base-lockfile }}
+        INPUT_SBOM_IN: ${{ inputs.sbom-in }}
+        PR_BASE_REF: ${{ github.base_ref }}
+      run: |
+        if [ -n "$INPUT_SBOM_IN" ]; then
+          echo "base_path=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ -n "$INPUT_BASE" ] && [ -f "$INPUT_BASE" ]; then
+          echo "base_path=$INPUT_BASE" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ -n "$PR_BASE_REF" ] && [ -n "$INPUT_LOCKFILE" ]; then
+          mkdir -p .licensegate-tmp
+          git fetch --no-tags --depth=1 origin "$PR_BASE_REF" >/dev/null 2>&1 || true
+          if git show "origin/${PR_BASE_REF}:${INPUT_LOCKFILE}" > ".licensegate-tmp/base_lockfile" 2>/dev/null; then
+            echo "base_path=.licensegate-tmp/base_lockfile" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        fi
+        echo "base_path=" >> "$GITHUB_OUTPUT"
+
+    - name: "Execute LicenseGate CRA Locally Inside Runner"
+      id: run-gate
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_LOCKFILE: ${{ inputs.lockfile }}
+        INPUT_BASE_RESOLVED: ${{ steps.resolve-base.outputs.base_path }}
+        INPUT_SBOM_IN: ${{ inputs.sbom-in }}
+        INPUT_ECOSYSTEM: ${{ inputs.ecosystem }}
+        INPUT_POLICY: ${{ inputs.policy-file }}
+        INPUT_LICENSE_MAP: ${{ inputs.license-map-file }}
+        LICENSEGATE_KEY: ${{ inputs.license-key }}
+        INPUT_LICENSE_FILE: ${{ inputs.license-file }}
+        INPUT_REQUIRE_LICENSE: ${{ inputs.require-license }}
+        INPUT_AIRGAP: ${{ inputs.airgap }}
+        INPUT_ENTITLEMENT_ENDPOINT: ${{ inputs.entitlement-endpoint }}
+        INPUT_GITHUB_ORG: ${{ inputs.github-org }}
+        INPUT_OUT_DIR: ${{ inputs.out-dir }}
+        INPUT_FAIL_VIOLATION: ${{ inputs.fail-on-violation }}
+        INPUT_FAIL_BASELINE: ${{ inputs.fail-on-baseline }}
+        INPUT_FAIL_CRA: ${{ inputs.fail-on-cra-incomplete }}
+        PR_TITLE_FALLBACK: ${{ github.event.pull_request.title || github.ref_name }}
+      run: |
+        set +e
+        ARGS=(
+          -m licensegate.cli scan
+          --ecosystem "$INPUT_ECOSYSTEM"
+          --out-dir "$INPUT_OUT_DIR"
+          --sarif
+          --pr-title "$PR_TITLE_FALLBACK"
+          --github-org "$INPUT_GITHUB_ORG"
+        )
+        if [ -n "$INPUT_SBOM_IN" ]; then
+          ARGS+=(--sbom-in "$INPUT_SBOM_IN")
+        else
+          ARGS+=(--lockfile "$INPUT_LOCKFILE")
+        fi
+        if [ -n "$INPUT_BASE_RESOLVED" ]; then
+          ARGS+=(--base-lockfile "$INPUT_BASE_RESOLVED")
+        fi
+        if [ -n "$INPUT_POLICY" ]; then
+          ARGS+=(--policy "$INPUT_POLICY")
+        fi
+        if [ -n "$INPUT_LICENSE_MAP" ]; then
+          ARGS+=(--license-map "$INPUT_LICENSE_MAP")
+        fi
+        if [ -n "$INPUT_LICENSE_FILE" ]; then
+          ARGS+=(--license-file "$INPUT_LICENSE_FILE")
+        fi
+        if [ "$INPUT_REQUIRE_LICENSE" = "true" ]; then
+          ARGS+=(--require-license)
+        fi
+        if [ "$INPUT_AIRGAP" = "true" ]; then
+          ARGS+=(--airgap)
+        fi
+        if [ -n "$INPUT_ENTITLEMENT_ENDPOINT" ]; then
+          ARGS+=(--entitlement-endpoint "$INPUT_ENTITLEMENT_ENDPOINT")
+        fi
+        if [ "$INPUT_FAIL_VIOLATION" = "true" ]; then
+          ARGS+=(--fail-on-violation)
+        else
+          ARGS+=(--no-fail-on-violation)
+        fi
+        if [ "$INPUT_FAIL_BASELINE" = "true" ]; then
+          ARGS+=(--fail-on-baseline)
+        fi
+        if [ "$INPUT_FAIL_CRA" = "true" ]; then
+          ARGS+=(--fail-on-cra-incomplete)
+        fi
+
+        PYTHONPATH="${ACTION_PATH}/src" python3 "${ARGS[@]}"
+        GATE_EXIT=$?
+        echo "raw_exit=$GATE_EXIT" >> "$GITHUB_OUTPUT"
+
+        MD_PATH="${INPUT_OUT_DIR}/pr-gate-report.md"
+        if [ -f "$MD_PATH" ] && [ -n "$GITHUB_STEP_SUMMARY" ]; then
+          cat "$MD_PATH" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit 0
+
+    - name: "Post PR Compliance Summary Comment (Optional)"
+      if: inputs.post-pr-comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        INPUT_MD_OUT: ${{ steps.run-gate.outputs.report_md_path }}
+      run: |
+        if [ -f "$INPUT_MD_OUT" ] && command -v gh >/dev/null 2>&1; then
+          gh pr comment "$PR_NUMBER" --body-file "$INPUT_MD_OUT" || echo "Warning: Unable to post PR comment (check pull-requests: write permission)."
+        fi
+
+    - name: "Enforce LicenseGate CRA Policy Exit Code"
+      shell: bash
+      env:
+        GATE_EXIT: ${{ steps.run-gate.outputs.raw_exit }}
+      run: |
+        echo "LicenseGate CRA final exit code: ${GATE_EXIT}"
+        exit "${GATE_EXIT}"

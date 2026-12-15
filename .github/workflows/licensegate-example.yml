@@ -1,0 +1,60 @@
+name: "LicenseGate CRA — Copyleft & EU CRA SBOM Gate"
+
+on:
+  pull_request:
+    paths:
+      - "**/package-lock.json"
+      - "**/requirements*.txt"
+      - "**/pyproject.toml"
+      - "**/Cargo.lock"
+      - "**/go.mod"
+      - "**/go.sum"
+      - ".github/licensegate-policy.json"
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  licensegate-cra:
+    name: "Zero-Source Copyleft & EU CRA Art. 13 Gate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Checkout Repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Run LicenseGate CRA"
+        id: lg
+        uses: licensegate/licensegate-cra@v2
+        with:
+          lockfile: "package-lock.json"
+          policy-file: "policy.example.json"
+          license-key: ${{ secrets.LICENSEGATE_KEY }}
+          out-dir: "licensegate-artifacts"
+          fail-on-violation: "true"
+          post-pr-comment: "true"
+
+      - name: "Upload SARIF 2.1.0 to GitHub Code Scanning"
+        if: always() && steps.lg.outputs.sarif_path != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.lg.outputs.sarif_path }}
+          category: "licensegate-cra"
+
+      - name: "Archive EU CRA CycloneDX 1.6 SBOM & HTML Report"
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: licensegate-cra-evidence-${{ github.run_number }}
+          path: |
+            ${{ steps.lg.outputs.sbom_path }}
+            ${{ steps.lg.outputs.sarif_path }}
+            ${{ steps.lg.outputs.report_md_path }}
+            ${{ steps.lg.outputs.html_report_path }}
+          retention-days: 90

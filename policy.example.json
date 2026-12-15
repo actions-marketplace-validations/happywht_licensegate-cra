@@ -1,0 +1,52 @@
+{
+  "policy_version": "2.0",
+  "org": "acme-eu-engineering",
+  "description": "LicenseGate CRA Production Policy — Blocks newly introduced AGPL/SSPL/GPL/BUSL/NOASSERTION transitive contamination and audits EU CRA (Regulation (EU) 2024/2847 Art. 13) CycloneDX 1.6 SBOM completeness.",
+  "enforcement": {
+    "fail_on_severities": [
+      "BLOCK_CRITICAL"
+    ],
+    "fail_on_prod_severities": [
+      "REVIEW_HIGH"
+    ],
+    "fail_on_baseline_debt": false,
+    "fail_on_license_regression": true,
+    "fail_on_cra_incomplete": false,
+    "include_dev_dependencies": true
+  },
+  "license_overrides": {
+    "AGPL-3.0-only": "BLOCK_CRITICAL",
+    "AGPL-3.0-or-later": "BLOCK_CRITICAL",
+    "SSPL-1.0": "BLOCK_CRITICAL",
+    "GPL-3.0-only": "BLOCK_CRITICAL",
+    "BUSL-1.1": "REVIEW_HIGH",
+    "BSL-1.1": "REVIEW_HIGH",
+    "Elastic-2.0": "REVIEW_HIGH",
+    "NOASSERTION": "REVIEW_HIGH",
+    "GPL-2.0-only WITH Classpath-exception-2.0": "REVIEW_LOW"
+  },
+  "allowlist": [
+    {
+      "id": "ALLOW-COMMERCIAL-001",
+      "pattern": "@acme-internal/*",
+      "ecosystem": "npm",
+      "licenses": [
+        "NOASSERTION",
+        "SEE LICENSE IN LICENSE.txt"
+      ],
+      "justification": "First-party internal commercial SDK owned by Acme EU Engineering.",
+      "approved_by": "counsel@acme-eu.example",
+      "ticket": "LEGAL-2026-104",
+      "expires_on": "2028-12-31"
+    }
+  ],
+  "cra": {
+    "supplier_name": "Acme EU Engineering GmbH (Zero-Egress Runner)",
+    "author_name": "LicenseGate CRA Compliance Engine",
+    "author_email": "compliance@licensegate.dev",
+    "author_url": "https://licensegate.dev",
+    "min_hash_coverage_pct": 95.0,
+    "regulation": "Regulation (EU) 2024/2847 (Cyber Resilience Act) — Art. 13 & Annex I Part II",
+    "guideline": "BSI TR-03183-2 v2.1 (CycloneDX 1.6)"
+  }
+}
