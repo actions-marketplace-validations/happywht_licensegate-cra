@@ -1,6 +1,6 @@
-name: "LicenseGate CRA — Copyleft PR Gate & EU CRA CycloneDX 1.6 SBOM"
+name: "LicenseGate CRA — Copyleft PR Gate & EU CRA SBOM"
 author: "LicenseGate CRA"
-description: "Zero-source-upload AGPL/SSPL/GPL copyleft PR gate, EU CRA (Regulation (EU) 2024/2847 Art. 13) CycloneDX 1.6 SBOM & SARIF 2.1.0 generator. Zero pip deps (<2s)."
+description: "Zero-source AGPL/SSPL/GPL copyleft PR gate, EU CRA CycloneDX 1.6 SBOM & SARIF 2.1.0 generator (<2s, zero deps)."
 
 branding:
   icon: "shield"
