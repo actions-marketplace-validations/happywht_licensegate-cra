@@ -31,7 +31,7 @@ jobs:
 
       - name: "Run LicenseGate CRA"
         id: lg
-        uses: licensegate/licensegate-cra@v2
+        uses: happywht/licensegate-cra@v2.0.1
         with:
           lockfile: "package-lock.json"
           policy-file: "policy.example.json"
